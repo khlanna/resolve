@@ -34,6 +34,7 @@ jobs:
             set -e
             sudo mkdir -p /home/ec2-user/app
             sudo chown -R ec2-user:ec2-user /home/ec2-user/app
+            sudo dnf install -y gcc gcc-c++ make python3
             cd /home/ec2-user/app
             git clone https://github.com/${{ github.repository }}.git . || true
             git fetch origin main
