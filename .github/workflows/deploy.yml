@@ -1,0 +1,44 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build app
+        run: npm run build
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ec2-user
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            sudo mkdir -p /home/ec2-user/app
+            sudo chown -R ec2-user:ec2-user /home/ec2-user/app
+            cd /home/ec2-user/app
+            git clone https://github.com/${{ github.repository }}.git . || true
+            git fetch origin main
+            git checkout -f main
+            git pull origin main
+            npm ci
+            npm run build
+            pm2 start ecosystem.config.js --env production || pm2 restart resolve-app
