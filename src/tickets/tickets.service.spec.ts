@@ -108,6 +108,85 @@ describe('TicketsService', () => {
     });
   });
 
+  describe('reopen', () => {
+    it('reopens a resolved ticket back to open and clears resolvedAt', async () => {
+      const t = await service.create('test', valid);
+      await service.changeStatus('test', t.id, 'open');
+      await service.changeStatus('test', t.id, 'in_progress');
+      await service.changeStatus('test', t.id, 'resolved');
+
+      const reopened = await service.reopen('test', t.id);
+      expect(reopened.status).toBe('open');
+      expect(reopened.resolvedAt).toBeNull();
+    });
+
+    it('allows a reopened ticket to walk the status machine again', async () => {
+      const t = await service.create('test', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('test', t.id, to);
+      }
+      await service.reopen('test', t.id);
+      await service.changeStatus('test', t.id, 'in_progress');
+      await service.changeStatus('test', t.id, 'resolved');
+      const final = await service.findById(t.id);
+      expect(final.status).toBe('resolved');
+      expect(final.resolvedAt).not.toBeNull();
+    });
+
+    const pathTo: Record<string, string[]> = {
+      new: [],
+      open: ['open'],
+      in_progress: ['open', 'in_progress'],
+      waiting_customer: ['open', 'in_progress', 'waiting_customer'],
+      closed: ['open', 'in_progress', 'resolved', 'closed'],
+    };
+
+    it.each(Object.keys(pathTo))(
+      'rejects reopening a ticket in status %s',
+      async (status) => {
+        const t = await service.create('test', valid);
+        for (const to of pathTo[status]) {
+          await service.changeStatus('test', t.id, to);
+        }
+        const current = await service.findById(t.id);
+        expect(current.status).toBe(status);
+        await expect(service.reopen('test', t.id)).rejects.toThrow(
+          BadRequestException,
+        );
+      },
+    );
+
+    it('rejects reopening an unknown ticket', async () => {
+      await expect(service.reopen('test', 'tkt_missing')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('does not allow reopening via the generic status transition', async () => {
+      const t = await service.create('test', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('test', t.id, to);
+      }
+      await expect(service.changeStatus('test', t.id, 'open')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('records a ticket.reopened audit entry with actor', async () => {
+      const t = await service.create('narek', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('narek', t.id, to);
+      }
+      await service.reopen('ani', t.id);
+
+      const entries = await audit.list(t.id);
+      const reopenedEntry = entries.find((e) => e.action === 'ticket.reopened');
+      expect(reopenedEntry).toBeDefined();
+      expect(reopenedEntry?.actor).toBe('ani');
+      expect(reopenedEntry?.details).toEqual({ from: 'resolved', to: 'open' });
+    });
+  });
+
   describe('comments', () => {
     it('adds public and internal comments in order', async () => {
       const t = await service.create('test', valid);
