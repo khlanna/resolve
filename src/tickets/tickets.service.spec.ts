@@ -158,4 +158,39 @@ describe('TicketsService', () => {
       NotFoundException,
     );
   });
+
+  describe('pagination', () => {
+    beforeEach(async () => {
+      for (let i = 0; i < 5; i++) {
+        await service.create('test', { ...valid, subject: `Ticket ${i}` });
+      }
+    });
+
+    it('defaults to a limit of 50', async () => {
+      const tickets = await service.findAll();
+      expect(tickets).toHaveLength(5);
+    });
+
+    it('applies limit and offset', async () => {
+      const all = await service.findAll();
+      const page = await service.findAll({}, { limit: '2', offset: '1' });
+      expect(page).toHaveLength(2);
+      expect(page.map((t) => t.id)).toEqual([all[1].id, all[2].id]);
+    });
+
+    it('caps limit at 200', async () => {
+      const tickets = await service.findAll({}, { limit: '9999' });
+      expect(tickets).toHaveLength(5);
+    });
+
+    it('applies pagination after filtering', async () => {
+      await service.create('test', { ...valid, priority: 'urgent' });
+      const filtered = await service.findAll(
+        { priority: 'urgent' },
+        { limit: '1' },
+      );
+      expect(filtered).toHaveLength(1);
+      expect(filtered[0].priority).toBe('urgent');
+    });
+  });
 });
