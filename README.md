@@ -54,9 +54,13 @@ both behave identically.
 
 ```
 new → open → in_progress → resolved → closed
-              ↑        ↓
-           waiting_customer
+      ↑              ↑        ↓
+      └── (reopen) ───┘   waiting_customer
 ```
+
+A `resolved` ticket can be reopened (`resolved → open`) if it turns out the
+issue wasn't actually fixed; `resolvedAt` is cleared until it's resolved
+again. `closed` is terminal — closed tickets cannot be reopened.
 
 ## Conventions in this codebase
 
