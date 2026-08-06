@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { Ticket } from './ticket.entity';
 import { TicketComment } from './ticket-comment.entity';
 import { AuditEntry } from '../audit/audit-entry.entity';
+import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from '../common/pagination';
 
 describe('TicketsService', () => {
   let moduleRef: TestingModule;
@@ -150,6 +151,82 @@ describe('TicketsService', () => {
       expect(entries[0].actor).toBe('narek');
       expect(entries[1].details).toEqual({ from: 'new', to: 'open' });
       expect(entries[2].actor).toBe('agent-1');
+    });
+  });
+
+  describe('pagination', () => {
+    let ids: string[];
+    const priorities = ['low', 'normal', 'high', 'urgent', 'high'];
+
+    beforeEach(async () => {
+      ids = [];
+      for (const priority of priorities) {
+        const t = await service.create('test', { ...valid, priority });
+        ids.push(t.id);
+      }
+    });
+
+    it('defaults to limit 50, offset 0, and reports the total', async () => {
+      const page = await service.findAll();
+      expect(page.limit).toBe(DEFAULT_PAGE_LIMIT);
+      expect(page.offset).toBe(0);
+      expect(page.total).toBe(5);
+      expect(page.items).toHaveLength(5);
+    });
+
+    it('pages through the full set with no overlap or gaps', async () => {
+      const page1 = await service.findAll({}, { limit: 2, offset: 0 });
+      const page2 = await service.findAll({}, { limit: 2, offset: 2 });
+      const page3 = await service.findAll({}, { limit: 2, offset: 4 });
+
+      expect(page1.items).toHaveLength(2);
+      expect(page2.items).toHaveLength(2);
+      expect(page3.items).toHaveLength(1);
+      expect(page1.total).toBe(5);
+      expect(page2.total).toBe(5);
+      expect(page3.total).toBe(5);
+
+      const seen = [...page1.items, ...page2.items, ...page3.items].map(
+        (t) => t.id,
+      );
+      expect(new Set(seen).size).toBe(5);
+      expect(seen.sort()).toEqual([...ids].sort());
+    });
+
+    it('returns an empty page once offset runs past the end', async () => {
+      const page = await service.findAll({}, { limit: 10, offset: 100 });
+      expect(page.items).toEqual([]);
+      expect(page.total).toBe(5);
+    });
+
+    it('trusts pagination params as given (clamping happens at the controller boundary)', async () => {
+      const page = await service.findAll({}, { limit: 1000, offset: 0 });
+      expect(page.items).toHaveLength(5);
+      expect(page.limit).toBe(1000);
+    });
+
+    it('applies pagination after filtering, not before', async () => {
+      const page = await service.findAll(
+        { priority: 'high' },
+        { limit: 1, offset: 0 },
+      );
+      expect(page.total).toBe(2); // total reflects the *filtered* set, not all 5 tickets
+      expect(page.items).toHaveLength(1);
+      expect(page.items[0].priority).toBe('high');
+
+      const page2 = await service.findAll(
+        { priority: 'high' },
+        { limit: 1, offset: 1 },
+      );
+      expect(page2.items).toHaveLength(1);
+      expect(page2.items[0].priority).toBe('high');
+      expect(page2.items[0].id).not.toBe(page.items[0].id);
+
+      const page3 = await service.findAll(
+        { priority: 'high' },
+        { limit: 1, offset: 2 },
+      );
+      expect(page3.items).toEqual([]);
     });
   });
 

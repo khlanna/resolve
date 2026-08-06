@@ -8,7 +8,11 @@ import { AuditService } from '../audit/audit.service';
 import { Ticket, TicketPriority, TicketStatus } from './ticket.entity';
 import { TicketComment } from './ticket-comment.entity';
 import { newId } from '../common/ids';
-import { OffsetPage, OffsetPageParams, paginateOffset } from '../common/pagination';
+import {
+  DEFAULT_PAGE_LIMIT,
+  OffsetPaginatedResult,
+  OffsetPaginationParams,
+} from '../common/pagination';
 
 const PRIORITIES: TicketPriority[] = ['low', 'normal', 'high', 'urgent'];
 
@@ -127,10 +131,12 @@ export class TicketsService {
 
   async findAll(
     filter: { status?: TicketStatus; priority?: TicketPriority } = {},
-    page: OffsetPageParams,
-  ): Promise<OffsetPage<Ticket>> {
-    const filtered = await this.tickets.findAll(filter);
-    return paginateOffset(filtered, page);
+    pagination: OffsetPaginationParams = {
+      limit: DEFAULT_PAGE_LIMIT,
+      offset: 0,
+    },
+  ): Promise<OffsetPaginatedResult<Ticket>> {
+    return this.tickets.findPage(filter, pagination);
   }
 
   async findById(id: string): Promise<Ticket> {

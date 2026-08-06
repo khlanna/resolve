@@ -1,62 +1,47 @@
 import { BadRequestException } from '@nestjs/common';
 
-export const DEFAULT_LIMIT = 50;
-export const MAX_LIMIT = 200;
+export const DEFAULT_PAGE_LIMIT = 50;
+export const MAX_PAGE_LIMIT = 200;
 
-/**
- * Common shape shared by every pagination strategy's result, so callers that
- * only care about `items`/`limit` don't need to know which strategy produced
- * a page. Offset pagination adds `offset`/`total` below; a future cursor
- * strategy would add its own `cursor`/`nextCursor` fields to this same base.
- */
-export interface Page<T> {
+// Shared response envelope: any pagination strategy (offset, cursor, ...)
+// returns `items` plus its own strategy-specific metadata alongside these.
+export interface PaginatedResult<T> {
   items: T[];
   limit: number;
 }
 
-export interface OffsetPageParams {
+export interface OffsetPaginationParams {
   limit: number;
   offset: number;
 }
 
-export interface OffsetPage<T> extends Page<T> {
-  offset: number;
+export interface OffsetPaginatedResult<T> extends PaginatedResult<T> {
   total: number;
+  offset: number;
 }
 
-export function parseOffsetPageParams(query: {
+// Query strings arrive untyped, so validation happens here at the boundary.
+export function parseOffsetPagination(raw: {
   limit?: string;
   offset?: string;
-}): OffsetPageParams {
-  return {
-    limit: parseBound('limit', query.limit, DEFAULT_LIMIT, 1, MAX_LIMIT),
-    offset: parseBound('offset', query.offset, 0, 0, Number.MAX_SAFE_INTEGER),
-  };
-}
-
-export function paginateOffset<T>(items: T[], params: OffsetPageParams): OffsetPage<T> {
-  return {
-    items: items.slice(params.offset, params.offset + params.limit),
-    total: items.length,
-    limit: params.limit,
-    offset: params.offset,
-  };
-}
-
-function parseBound(
-  name: string,
-  raw: string | undefined,
-  fallback: number,
-  min: number,
-  max: number,
-): number {
-  if (raw === undefined) return fallback;
-  const n = raw.trim() === '' ? NaN : Number(raw);
-  if (!Number.isInteger(n)) {
-    throw new BadRequestException(`${name} must be an integer`);
+}): OffsetPaginationParams {
+  let limit = DEFAULT_PAGE_LIMIT;
+  if (raw.limit !== undefined) {
+    const n = Number(raw.limit);
+    if (!Number.isInteger(n) || n < 1) {
+      throw new BadRequestException('limit must be a positive integer');
+    }
+    limit = Math.min(n, MAX_PAGE_LIMIT);
   }
-  if (n < min) {
-    throw new BadRequestException(`${name} must be >= ${min}`);
+
+  let offset = 0;
+  if (raw.offset !== undefined) {
+    const n = Number(raw.offset);
+    if (!Number.isInteger(n) || n < 0) {
+      throw new BadRequestException('offset must be a non-negative integer');
+    }
+    offset = n;
   }
-  return Math.min(n, max);
+
+  return { limit, offset };
 }

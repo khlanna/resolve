@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { TicketsService } from './tickets.service';
 import { TicketPriority, TicketStatus } from './ticket.entity';
-import { parseOffsetPageParams } from '../common/pagination';
+import { parseOffsetPagination } from '../common/pagination';
 
 @Controller('tickets')
 export class TicketsController {
@@ -27,8 +27,8 @@ export class TicketsController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    const page = parseOffsetPageParams({ limit, offset });
-    return this.ticketsService.findAll({ status, priority }, page);
+    const pagination = parseOffsetPagination({ limit, offset });
+    return this.ticketsService.findAll({ status, priority }, pagination);
   }
 
   @Get(':id')
