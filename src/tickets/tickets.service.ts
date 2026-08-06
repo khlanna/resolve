@@ -96,6 +96,23 @@ export class TicketsService {
     return ticket;
   }
 
+  async reopen(actor: string, id: string): Promise<Ticket> {
+    const ticket = await this.findById(id);
+    if (ticket.status !== 'resolved') {
+      throw new BadRequestException(
+        `cannot reopen ticket in status '${ticket.status}'; only resolved tickets can be reopened`,
+      );
+    }
+    ticket.status = 'open';
+    ticket.resolvedAt = null;
+    await this.tickets.save(ticket);
+    await this.audit.record(actor, 'ticket.reopened', ticket.id, {
+      from: 'resolved',
+      to: 'open',
+    });
+    return ticket;
+  }
+
   async addComment(
     actor: string,
     id: string,
