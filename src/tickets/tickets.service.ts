@@ -126,8 +126,12 @@ export class TicketsService {
 
   async findAll(
     filter: { status?: TicketStatus; priority?: TicketPriority } = {},
+    pagination: { limit?: string; offset?: string } = {},
   ): Promise<Ticket[]> {
-    return this.tickets.findAll(filter);
+    const tickets = await this.tickets.findAll(filter);
+    const limit = Math.min(Math.max(Number(pagination.limit) || 50, 1), 200);
+    const offset = Math.max(Number(pagination.offset) || 0, 0);
+    return tickets.slice(offset, offset + limit);
   }
 
   async findById(id: string): Promise<Ticket> {
