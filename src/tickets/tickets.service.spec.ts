@@ -106,6 +106,39 @@ describe('TicketsService', () => {
         expect.objectContaining({ message: expect.stringContaining('open') }),
       );
     });
+
+    it('reopens a resolved ticket back to open and clears resolvedAt', async () => {
+      const t = await service.create('test', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('test', t.id, to);
+      }
+      const resolved = await service.findById(t.id);
+      expect(resolved.resolvedAt).not.toBeNull();
+
+      const reopened = await service.changeStatus('test', t.id, 'open');
+      expect(reopened.status).toBe('open');
+      expect(reopened.resolvedAt).toBeNull();
+    });
+
+    it('allows a reopened ticket to walk through the workflow and resolve again', async () => {
+      const t = await service.create('test', valid);
+      for (const to of ['open', 'in_progress', 'resolved', 'open', 'in_progress', 'resolved', 'closed']) {
+        await service.changeStatus('test', t.id, to);
+      }
+      const final = await service.findById(t.id);
+      expect(final.status).toBe('closed');
+      expect(final.resolvedAt).not.toBeNull();
+    });
+
+    it('rejects resolved → in_progress (must reopen through open first)', async () => {
+      const t = await service.create('test', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('test', t.id, to);
+      }
+      await expect(
+        service.changeStatus('test', t.id, 'in_progress'),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('comments', () => {
@@ -150,6 +183,20 @@ describe('TicketsService', () => {
       expect(entries[0].actor).toBe('narek');
       expect(entries[1].details).toEqual({ from: 'new', to: 'open' });
       expect(entries[2].actor).toBe('agent-1');
+    });
+
+    it('records a distinct action when a resolved ticket is reopened', async () => {
+      const t = await service.create('narek', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('narek', t.id, to);
+      }
+      await service.changeStatus('ani', t.id, 'open');
+
+      const entries = await audit.list(t.id);
+      const last = entries[entries.length - 1];
+      expect(last.action).toBe('ticket.reopened');
+      expect(last.details).toEqual({ from: 'resolved', to: 'open' });
+      expect(last.actor).toBe('ani');
     });
   });
 
