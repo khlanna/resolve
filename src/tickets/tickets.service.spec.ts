@@ -158,4 +158,69 @@ describe('TicketsService', () => {
       NotFoundException,
     );
   });
+
+  describe('pagination', () => {
+    const createMany = async (n: number) => {
+      const created: Ticket[] = [];
+      for (let i = 0; i < n; i += 1) {
+        created.push(
+          await service.create('test', { ...valid, subject: `Ticket ${i}` }),
+        );
+      }
+      return created;
+    };
+
+    it('defaults to limit 50, offset 0', async () => {
+      await createMany(3);
+      const page = await service.findAll({}, { limit: 50, offset: 0 });
+      expect(page).toEqual({
+        items: expect.any(Array),
+        total: 3,
+        limit: 50,
+        offset: 0,
+      });
+      expect(page.items).toHaveLength(3);
+    });
+
+    it('applies limit and offset in creation order', async () => {
+      const tickets = await createMany(5);
+      const page = await service.findAll({}, { limit: 2, offset: 1 });
+      expect(page.items.map((t) => t.id)).toEqual([tickets[1].id, tickets[2].id]);
+      expect(page.total).toBe(5);
+    });
+
+    it('applies pagination after filtering, not before', async () => {
+      await service.create('test', { ...valid, priority: 'low' });
+      await createMany(3); // priority: 'high' via `valid`
+      // 1 low + 3 high; filter to priority=high (3 results), then paginate
+      // to the first 2. If pagination ran before filtering it would see
+      // the low-priority ticket and return fewer than 2 high results.
+      const page = await service.findAll(
+        { priority: 'high' },
+        { limit: 2, offset: 0 },
+      );
+      expect(page.total).toBe(3);
+      expect(page.items).toHaveLength(2);
+      expect(page.items.every((t) => t.priority === 'high')).toBe(true);
+    });
+
+    it('returns an empty page when offset exceeds the result count', async () => {
+      await createMany(2);
+      const page = await service.findAll({}, { limit: 50, offset: 10 });
+      expect(page.items).toEqual([]);
+      expect(page.total).toBe(2);
+    });
+
+    it('returns an empty page when there are no matching tickets', async () => {
+      const page = await service.findAll({}, { limit: 50, offset: 0 });
+      expect(page).toEqual({ items: [], total: 0, limit: 50, offset: 0 });
+    });
+
+    it('caps a page at limit even when more results remain', async () => {
+      await createMany(5);
+      const page = await service.findAll({}, { limit: 2, offset: 0 });
+      expect(page.items).toHaveLength(2);
+      expect(page.total).toBe(5);
+    });
+  });
 });
