@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from './audit/audit.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { StatsModule } from './stats/stats.module';
+import { HealthModule } from './health/health.module';
+import { CannedResponsesModule } from './canned-responses/canned-responses.module';
 
 @Module({
   imports: [
@@ -17,7 +19,9 @@ import { StatsModule } from './stats/stats.module';
     }),
     AuditModule,
     TicketsModule,
+    CannedResponsesModule,
     StatsModule,
+    HealthModule,
   ],
 })
 export class AppModule {}
