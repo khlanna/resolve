@@ -1,13 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Raw, Repository } from 'typeorm';
 import { Ticket, TicketPriority, TicketStatus } from './ticket.entity';
 import {
   OffsetPaginatedResult,
   OffsetPaginationParams,
 } from '../common/pagination';
 
-type TicketFilter = { status?: TicketStatus; priority?: TicketPriority };
+type TicketFilter = {
+  status?: TicketStatus;
+  priority?: TicketPriority;
+  tag?: string;
+};
 
 @Injectable()
 export class TicketsRepository {
@@ -52,6 +56,16 @@ export class TicketsRepository {
     const where: Record<string, unknown> = {};
     if (filter.status) where.status = filter.status;
     if (filter.priority) where.priority = filter.priority;
+    // tags is stored comma-delimited with leading/trailing commas
+    // (see ticket.entity.ts's tagsTransformer), so this LIKE only ever
+    // matches a whole tag, never a substring of a neighboring one. `Raw`
+    // is used (not `Like`) because TypeORM re-applies the column's array
+    // transformer to `Like`'s value, which breaks on a plain string.
+    if (filter.tag) {
+      where.tags = Raw((alias) => `${alias} LIKE :tagPattern`, {
+        tagPattern: `%,${filter.tag},%`,
+      });
+    }
     return where;
   }
 

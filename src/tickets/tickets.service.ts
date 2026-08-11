@@ -13,8 +13,31 @@ import {
   OffsetPaginatedResult,
   OffsetPaginationParams,
 } from '../common/pagination';
+import { CannedResponsesRepository } from '../canned-responses/canned-responses.repository';
 
 const PRIORITIES: TicketPriority[] = ['low', 'normal', 'high', 'urgent'];
+const MAX_TAGS = 10;
+
+// Shared by ticket creation and POST /tickets/:id/tags: type-check, then
+// per-item trim/lowercase/emptiness, then the max-count check — in that
+// order, so the most specific error always wins (spec AC14-AC16).
+function normalizeTagArray(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.some((t) => typeof t !== 'string')) {
+    throw new BadRequestException('tags must be an array of strings');
+  }
+  const normalized: string[] = [];
+  for (const tag of raw as string[]) {
+    const trimmed = tag.trim().toLowerCase();
+    if (!trimmed) {
+      throw new BadRequestException('tags must not contain empty or whitespace-only values');
+    }
+    if (!normalized.includes(trimmed)) normalized.push(trimmed);
+  }
+  if (normalized.length > MAX_TAGS) {
+    throw new BadRequestException(`tags must contain at most ${MAX_TAGS} unique values`);
+  }
+  return normalized;
+}
 
 export const ALLOWED_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
   new: ['open'],
@@ -32,6 +55,7 @@ export class TicketsService {
   constructor(
     private readonly tickets: TicketsRepository,
     private readonly audit: AuditService,
+    private readonly cannedResponses: CannedResponsesRepository,
   ) {}
 
   async create(
@@ -41,6 +65,7 @@ export class TicketsService {
       description?: string;
       customerEmail?: string;
       priority?: string;
+      tags?: unknown;
     },
   ): Promise<Ticket> {
     if (!input.subject?.trim()) {
@@ -57,6 +82,8 @@ export class TicketsService {
         `priority must be one of: ${PRIORITIES.join(', ')}`,
       );
     }
+    const tags = input.tags === undefined ? [] : normalizeTagArray(input.tags);
+
     const now = new Date().toISOString();
     const ticket = new Ticket();
     ticket.id = newId('tkt');
@@ -69,11 +96,13 @@ export class TicketsService {
     ticket.createdAt = now;
     ticket.updatedAt = now;
     ticket.resolvedAt = null;
+    ticket.tags = tags;
 
     await this.tickets.save(ticket);
     await this.audit.record(actor, 'ticket.created', ticket.id, {
       subject: ticket.subject,
       priority: ticket.priority,
+      tags: ticket.tags,
     });
     return ticket;
   }
@@ -130,18 +159,60 @@ export class TicketsService {
   }
 
   async findAll(
-    filter: { status?: TicketStatus; priority?: TicketPriority } = {},
+    filter: { status?: TicketStatus; priority?: TicketPriority; tag?: string } = {},
     pagination: OffsetPaginationParams = {
       limit: DEFAULT_PAGE_LIMIT,
       offset: 0,
     },
   ): Promise<OffsetPaginatedResult<Ticket>> {
-    return this.tickets.findPage(filter, pagination);
+    const normalized = {
+      ...filter,
+      tag: filter.tag?.trim().toLowerCase() || undefined,
+    };
+    return this.tickets.findPage(normalized, pagination);
   }
 
   async findById(id: string): Promise<Ticket> {
     const ticket = await this.tickets.findById(id);
     if (!ticket) throw new NotFoundException(`ticket ${id} not found`);
+    return ticket;
+  }
+
+  async applyCannedResponse(
+    actor: string,
+    ticketId: string,
+    cannedResponseId: string,
+  ): Promise<TicketComment> {
+    const ticket = await this.findById(ticketId);
+    const cannedResponse = await this.cannedResponses.findById(cannedResponseId);
+    if (!cannedResponse) {
+      throw new NotFoundException(`canned response ${cannedResponseId} not found`);
+    }
+
+    const comment = new TicketComment();
+    comment.id = newId('cmt');
+    comment.author = actor;
+    comment.body = cannedResponse.body;
+    comment.internal = false;
+    comment.at = new Date().toISOString();
+
+    ticket.comments.push(comment);
+    await this.tickets.save(ticket);
+    await this.audit.record(actor, 'ticket.canned_response_applied', ticket.id, {
+      cannedResponseId: cannedResponse.id,
+      commentId: comment.id,
+    });
+    return comment;
+  }
+
+  async setTags(actor: string, id: string, tagsInput: unknown): Promise<Ticket> {
+    const ticket = await this.findById(id);
+    const to = normalizeTagArray(tagsInput);
+    const from = ticket.tags;
+
+    ticket.tags = to;
+    await this.tickets.save(ticket);
+    await this.audit.record(actor, 'ticket.tags_changed', ticket.id, { from, to });
     return ticket;
   }
 }

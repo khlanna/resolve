@@ -16,6 +16,16 @@ export type TicketStatus =
 
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
 
+// Tags are stored comma-delimited with leading/trailing commas so a plain
+// `LIKE '%,tag,%'` match (see TicketsRepository) hits whole tags only,
+// never a substring of a neighboring tag — works identically on SQLite and
+// Postgres with no dialect-specific SQL.
+const tagsTransformer = {
+  to: (tags: string[] = []): string => (tags.length ? `,${tags.join(',')},` : ''),
+  from: (value: string | null): string[] =>
+    value ? value.split(',').filter(Boolean) : [],
+};
+
 // dates are ISO strings: keeps pg (runtime) and sqlite (tests) identical
 @Entity('tickets')
 export class Ticket {
@@ -51,4 +61,7 @@ export class Ticket {
 
   @Column({ type: 'varchar', nullable: true })
   resolvedAt: string | null;
+
+  @Column({ type: 'varchar', transformer: tagsTransformer })
+  tags: string[];
 }

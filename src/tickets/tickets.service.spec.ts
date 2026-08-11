@@ -8,6 +8,8 @@ import { Ticket } from './ticket.entity';
 import { TicketComment } from './ticket-comment.entity';
 import { AuditEntry } from '../audit/audit-entry.entity';
 import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from '../common/pagination';
+import { CannedResponse } from '../canned-responses/canned-response.entity';
+import { CannedResponsesRepository } from '../canned-responses/canned-responses.repository';
 
 describe('TicketsService', () => {
   let moduleRef: TestingModule;
@@ -22,11 +24,16 @@ describe('TicketsService', () => {
           database: ':memory:',
           dropSchema: true,
           synchronize: true,
-          entities: [Ticket, TicketComment, AuditEntry],
+          entities: [Ticket, TicketComment, AuditEntry, CannedResponse],
         }),
-        TypeOrmModule.forFeature([Ticket, TicketComment, AuditEntry]),
+        TypeOrmModule.forFeature([Ticket, TicketComment, AuditEntry, CannedResponse]),
       ],
-      providers: [TicketsService, TicketsRepository, AuditService],
+      providers: [
+        TicketsService,
+        TicketsRepository,
+        AuditService,
+        CannedResponsesRepository,
+      ],
     }).compile();
 
     service = moduleRef.get(TicketsService);

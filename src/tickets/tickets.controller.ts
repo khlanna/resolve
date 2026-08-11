@@ -24,11 +24,12 @@ export class TicketsController {
   findAll(
     @Query('status') status?: TicketStatus,
     @Query('priority') priority?: TicketPriority,
+    @Query('tag') tag?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
     const pagination = parseOffsetPagination({ limit, offset });
-    return this.ticketsService.findAll({ status, priority }, pagination);
+    return this.ticketsService.findAll({ status, priority, tag }, pagination);
   }
 
   @Get(':id')
@@ -52,5 +53,23 @@ export class TicketsController {
     @Headers('x-actor') actor = 'api',
   ) {
     return this.ticketsService.addComment(actor, id, body ?? {});
+  }
+
+  @Post(':id/canned-responses/:cannedResponseId/apply')
+  applyCannedResponse(
+    @Param('id') id: string,
+    @Param('cannedResponseId') cannedResponseId: string,
+    @Headers('x-actor') actor = 'api',
+  ) {
+    return this.ticketsService.applyCannedResponse(actor, id, cannedResponseId);
+  }
+
+  @Post(':id/tags')
+  setTags(
+    @Param('id') id: string,
+    @Body() body: { tags?: unknown },
+    @Headers('x-actor') actor = 'api',
+  ) {
+    return this.ticketsService.setTags(actor, id, body?.tags);
   }
 }
